@@ -38,7 +38,8 @@
 
     body {
       font-family: var(--font-body);
-      color: var(--ink);
+      color: #ffffff;               /* all text and the logo (which uses currentColor) are white */
+      text-shadow: 0 1px 14px rgba(10, 16, 51, 0.22);   /* keeps white legible on the pale lower sky */
       background: var(--cream);
       overflow-x: hidden;
       transition: color 0.6s ease;
@@ -1311,7 +1312,6 @@
           `linear-gradient(to bottom, rgb(${mix([r, g, b], [241, 234, 219], 0.15 * (1 - d)).join(',')}), rgb(${r},${g},${b}) 55%, rgb(${mix([r, g, b], [0, 0, 0], 0.35).join(',')}))`;
         rays.style.opacity = Math.max(0, 1 - d * 1.8);
         bubbles.style.opacity = 0.45 + 0.55 * (1 - d);
-        document.body.style.color = d > 0.12 ? '#f1eadb' : '#2b2a20';
         nav.style.background = `rgba(10, 16, 51, ${0.15 + d * 0.4})`;
         depthFill.style.height = (d * 75) + '%';
         airFill.style.height = '0%';
@@ -1322,7 +1322,6 @@
         ocean.style.background = 'rgb(108,183,208)';
         rays.style.opacity = 0;
         bubbles.style.opacity = 0;
-        document.body.style.color = '';
         nav.style.background = '';
         depthFill.style.height = '0%';
         const a = 1 - p / SURFACE;                   // 1 at the top of the page, 0 at the surface
