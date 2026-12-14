@@ -84,19 +84,41 @@
 
     .bubble {
       position: absolute;
-      bottom: -40px;
+      top: 0; left: 0;
       border-radius: 50%;
       background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.9), rgba(255,255,255,0.15) 60%, rgba(255,255,255,0.05));
       border: 1px solid rgba(255, 255, 255, 0.4);
-      animation: rise linear infinite;
+      will-change: transform;
     }
 
-    @keyframes rise {
-      0%   { transform: translate(0, 0); opacity: 0; }
-      10%  { opacity: 1; }
-      50%  { transform: translate(18px, -55vh); }
-      100% { transform: translate(-12px, -115vh); opacity: 0; }
+    /* Ring + droplets left behind when a bubble pops */
+    .pop {
+      position: fixed;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      pointer-events: none;
+      z-index: 5;
+      animation: pop 0.45s ease-out forwards;
     }
+    @keyframes pop {
+      from { transform: translate(-50%, -50%) scale(0.6); opacity: 1; }
+      to   { transform: translate(-50%, -50%) scale(2.2); opacity: 0; border-width: 0.5px; }
+    }
+    .droplet {
+      position: fixed;
+      width: 4px; height: 4px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.9);
+      pointer-events: none;
+      z-index: 5;
+      animation: droplet 0.5s ease-out forwards;
+    }
+    @keyframes droplet {
+      from { transform: translate(-50%, -50%); opacity: 1; }
+      to   { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))); opacity: 0; }
+    }
+
+    body.underwater.on-bubble { cursor: pointer; }
 
     /* ---------- Splash flash when crossing the surface ---------- */
     #splash {
@@ -413,17 +435,135 @@
       return d < 0.5 ? mix(LIGHT, MID, d / 0.5) : mix(MID, DARK, (d - 0.5) / 0.5);
     }
 
-    // Create bubbles
-    for (let i = 0; i < 40; i++) {
-      const b = document.createElement('span');
-      b.className = 'bubble';
-      const size = 4 + Math.random() * 22;
-      b.style.width = b.style.height = size + 'px';
-      b.style.left = Math.random() * 100 + 'vw';
-      b.style.animationDuration = 6 + Math.random() * 10 + 's';
-      b.style.animationDelay = -Math.random() * 16 + 's';
-      bubbles.appendChild(b);
+    // ---------- Interactive bubbles ----------
+    const bubbleList = [];
+    const mouse = { x: -9999, y: -9999, vx: 0, vy: 0 };
+    const PUSH_RADIUS = 120;
+
+    function setSize(b, size) {
+      b.size = size;
+      b.rise = 25 + (30 - size) * 2.2 + Math.random() * 20;   // px/s
+      b.el.style.width = b.el.style.height = size + 'px';
     }
+
+    function makeBubble(x, y, size) {
+      const el = document.createElement('span');
+      el.className = 'bubble';
+      bubbles.appendChild(el);
+      const b = { el, x, y, vx: 0, vy: 0, size: 0, phase: Math.random() * Math.PI * 2 };
+      setSize(b, size);
+      bubbleList.push(b);
+      return b;
+    }
+
+    function respawn(b) {
+      b.x = Math.random() * innerWidth;
+      b.y = innerHeight + 20 + Math.random() * 200;
+      b.vx = b.vy = 0;
+      setSize(b, 4 + Math.random() * 22);
+    }
+
+    for (let i = 0; i < 40; i++) {
+      makeBubble(Math.random() * innerWidth, Math.random() * innerHeight * 1.2, 4 + Math.random() * 22);
+    }
+
+    function popBubble(b) {
+      const cx = b.x + b.size / 2, cy = b.y + b.size / 2;
+      const ring = document.createElement('div');
+      ring.className = 'pop';
+      ring.style.left = cx + 'px';
+      ring.style.top = cy + 'px';
+      ring.style.width = ring.style.height = b.size + 'px';
+      document.body.appendChild(ring);
+      ring.addEventListener('animationend', () => ring.remove());
+
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + Math.random() * 0.5;
+        const dist = b.size * 0.8 + 10;
+        const d = document.createElement('div');
+        d.className = 'droplet';
+        d.style.left = cx + 'px';
+        d.style.top = cy + 'px';
+        d.style.setProperty('--dx', Math.cos(a) * dist + 'px');
+        d.style.setProperty('--dy', Math.sin(a) * dist + 'px');
+        document.body.appendChild(d);
+        d.addEventListener('animationend', () => d.remove());
+      }
+
+      if (bubbleList.length > 40) {          // extra bubbles made by clicking just vanish
+        b.el.remove();
+        bubbleList.splice(bubbleList.indexOf(b), 1);
+      } else {
+        respawn(b);
+      }
+    }
+
+    function bubbleAt(x, y) {
+      for (const b of bubbleList) {
+        const r = b.size / 2 + 6;             // a little forgiving for tiny bubbles
+        const dx = x - (b.x + b.size / 2), dy = y - (b.y + b.size / 2);
+        if (dx * dx + dy * dy <= r * r) return b;
+      }
+      return null;
+    }
+
+    addEventListener('mousemove', (e) => {
+      mouse.vx = e.clientX - mouse.x;
+      mouse.vy = e.clientY - mouse.y;
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+      document.body.classList.toggle('on-bubble', !!bubbleAt(e.clientX, e.clientY));
+    });
+    document.addEventListener('mouseleave', () => { mouse.x = mouse.y = -9999; });
+
+    addEventListener('click', (e) => {
+      if (!wasUnder) return;
+      const hit = bubbleAt(e.clientX, e.clientY);
+      if (hit) { popBubble(hit); return; }
+      // Clicking open water (not a link or the nav) releases a few new bubbles
+      if (e.target.closest('a, nav, button')) return;
+      for (let i = 0; i < 4; i++) {
+        const nb = makeBubble(e.clientX + (Math.random() - 0.5) * 20, e.clientY + (Math.random() - 0.5) * 20, 5 + Math.random() * 10);
+        nb.vx = (Math.random() - 0.5) * 120;
+        nb.vy = -60 - Math.random() * 80;
+      }
+      while (bubbleList.length > 80) bubbleList.shift().el.remove();
+    });
+
+    let last = performance.now();
+    function animateBubbles(now) {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      const t = now / 1000;
+
+      for (const b of bubbleList) {
+        const dx = b.x + b.size / 2 - mouse.x, dy = b.y + b.size / 2 - mouse.y;
+        const dist = Math.hypot(dx, dy);
+
+        // Pushed away from the cursor, and swept along by its motion like stirred water
+        if (wasUnder && dist < PUSH_RADIUS && dist > 0.001) {
+          const f = (1 - dist / PUSH_RADIUS) ** 2;
+          b.vx += (dx / dist) * f * 1400 * dt + mouse.vx * f * 0.6;
+          b.vy += (dy / dist) * f * 1400 * dt + mouse.vy * f * 0.6;
+        }
+
+        // Water drag, then drift upward with a gentle wobble
+        b.vx *= Math.pow(0.08, dt);
+        b.vy *= Math.pow(0.08, dt);
+        b.x += (b.vx + Math.sin(t * 1.6 + b.phase) * 14) * dt;
+        b.y += (b.vy - b.rise) * dt;
+
+        if (b.y < -60) respawn(b);
+        if (b.x < -40) b.x = innerWidth + 20;
+        if (b.x > innerWidth + 40) b.x = -20;
+
+        b.el.style.transform = `translate(${b.x}px, ${b.y}px)`;
+      }
+      mouse.vx *= 0.8;
+      mouse.vy *= 0.8;
+      requestAnimationFrame(animateBubbles);
+    }
+    requestAnimationFrame(animateBubbles);
 
     let wasUnder = false;
     let ticking = false;
@@ -464,6 +604,7 @@
         splash.classList.add('go');
       }
       wasUnder = under;
+      document.body.classList.toggle('underwater', under);
       ticking = false;
     }
 
